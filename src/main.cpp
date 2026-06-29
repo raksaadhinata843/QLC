@@ -1,31 +1,25 @@
+#include <ArtnetWiFi.h>
+
+// ====================================================================
+// --- TX CONFIGURATION ESP32---
+// ====================================================================
+
 #ifdef MODE_TX_ESP32
  #include <WiFi.h>
-#include <ArtnetWifi.h>
+ #include <esp_now.h>
 
 // Konfigurasi WiFi
 const char* ssid = "NAMA_WIFI_ANDA";
 const char* password = "PASSWORD_WIFI_ANDA";
 
 // Artnet Setup
-ArtnetWifi artnet;
-const int universe = 0; // Pastikan sama dengan di QLC+
+ArtnetWiFiSender artnet;
+const String target_ip = "192.168.1.200";
+uint16_t universe = 1;
 
-void onDmxFrame(uint16_t universe, uint16_t length, uint8_t sequence, uint8_t* data, IPAddress remoteIP) {
-  // Data DMX diterima di sini
-  // data[0] adalah channel 1, data[1] adalah channel 2, dst.
-  
-  if (universe == ::universe) {
-    // CONTOH: Mengontrol LED/Output berdasarkan Channel 1, 2, 3
-    int redValue = data[0];
-    int greenValue = data[1];
-    int blueValue = data[2];
-
-    // Lakukan sesuatu dengan nilai tersebut (misal: analogWrite ke pin LED)
-    analogWrite(D1, redValue);
-    analogWrite(D2, greenValue);
-    analogWrite(D3, blueValue);
-  }
-}
+const uint16_t size = 512;
+uint8_t data[size];
+uint8_t value = 0;
 
 void setup() {
   Serial.begin(115200);
@@ -36,43 +30,39 @@ void setup() {
 
   // Setup Artnet
   artnet.begin();
-  artnet.setArtDmxCallback(onDmxFrame);
 }
 
 void loop() {
-  // Fungsi ini wajib dipanggil terus menerus untuk menangkap paket
-  artnet.read();
+    value = (millis() / 4) % 256;
+    memset(data, value, size);
+
+    artnet.setArtDmxData(data, size);
+    artnet.streamArtDmxTo(target_ip, universe);
 }
 #endif
 
+// ====================================================================
+// --- RX CONFIGURATION ESP8266---
+// ====================================================================
+
 #ifdef MODE_RX_ESP8266
 #include <ESP8266WiFi.h>
-#include <ArtnetWifi.h>
+#include <espnow.h>
 
 // Konfigurasi WiFi
 const char* ssid = "NAMA_WIFI_ANDA";
 const char* password = "PASSWORD_WIFI_ANDA";
+const IPAddress ip(192, 168, 1, 201);
+const IPAddress gateway(192, 168, 1, 1);
+const IPAddress subnet_mask(255, 255, 255, 0);
+
+const int pinRed = 25;
+const int pinGreen = 26;
+const int pinBlue = 27;
 
 // Artnet Setup
-ArtnetWifi artnet;
+ArtnetWiFiReceiver artnet;
 const int universe = 0; // Pastikan sama dengan di QLC+
-
-void onDmxFrame(uint16_t universe, uint16_t length, uint8_t sequence, uint8_t* data, IPAddress remoteIP) {
-  // Data DMX diterima di sini
-  // data[0] adalah channel 1, data[1] adalah channel 2, dst.
-  
-  if (universe == ::universe) {
-    // CONTOH: Mengontrol LED/Output berdasarkan Channel 1, 2, 3
-    int redValue = data[0];
-    int greenValue = data[1];
-    int blueValue = data[2];
-
-    // Lakukan sesuatu dengan nilai tersebut (misal: analogWrite ke pin LED)
-    analogWrite(D1, redValue);
-    analogWrite(D2, greenValue);
-    analogWrite(D3, blueValue);
-  }
-}
 
 void setup() {
   Serial.begin(115200);
@@ -80,14 +70,21 @@ void setup() {
   // Connect WiFi
   WiFi.begin(ssid, password);
   while (WiFi.status() != WL_CONNECTED) delay(500);
+  
+  pinMode(pinRed, OUTPUT);
+  pinMode(pinGreen, OUTPUT);
+  pinMode(pinBlue, OUTPUT);
 
   // Setup Artnet
   artnet.begin();
-  artnet.setArtDmxCallback(onDmxFrame);
+  artnet.subscribeArtDmxUniverse(1, [&](const uint8_t *data, uint16_t size, const ArtDmxMetadata &metadata, const ArtNetRemoteInfo &remote) {
+    analogWrite(pinRed, data[0] * 4);
+    analogWrite(pinGreen, data[1] * 4);
+    analogWrite(pinBlue, data[2] * 4);
+  });
 }
 
 void loop() {
-  // Fungsi ini wajib dipanggil terus menerus untuk menangkap paket
-  artnet.read();
+  artnet.parse();
 }
 #endif
